@@ -9,6 +9,11 @@ updates:
       default-days: 7
   - package-ecosystem: docker
     directory: /
+    # The build (devel) and runtime CUDA images must move together.
+    groups:
+      cuda:
+        patterns:
+          - nvidia/cuda
     schedule:
       interval: monthly
     cooldown:

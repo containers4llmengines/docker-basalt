@@ -28,6 +28,14 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Check that both CUDA images have the same version
+        run: |
+          versions="$(sed -n 's|^FROM nvidia/cuda:\([0-9.]*\)-.*|\1|p' Dockerfile | sort -u)"
+          if [[ "$(wc -l <<< "$versions")" != 1 || -z "$versions" ]]; then
+            echo "::error::The devel and runtime CUDA images differ: ${versions//$'\n'/ }"
+            exit 1
+          fi
+
       - name: Free disk space
         run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
 
