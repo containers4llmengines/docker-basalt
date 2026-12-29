@@ -1,0 +1,21 @@
+# Updates are proposed as pull requests and merged by a human: never automerge.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+  - package-ecosystem: pip
+    directory: /hf
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7

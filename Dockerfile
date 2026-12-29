@@ -1,28 +1,32 @@
-ARG CUDA_VERSION=13.5.1
-ARG BASALT_VERSION=0.11.0
-ARG BASALT_MODELS=qwen4exp;gemma4;museglimmer
-ARG UV_VERSION=0.14.0
-ARG HF_HUB_VERSION=2.8.0
+# Base images are pinned by digest. Dependabot proposes the updates.
+FROM ghcr.io/astral-sh/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f AS uv
 
-FROM nvidia/cuda:${CUDA_VERSION}-devel-ubuntu24.04 AS builder
+FROM nvidia/cuda:13.4.3-devel-ubuntu24.04@sha256:5626a7d0ecafe3e7c115a452f6b05f20f214f8509346196a7835b205dc5b7fd9 AS builder
 
+# Upstream release to build, without the leading "v" (required).
 ARG BASALT_VERSION
-ARG BASALT_MODELS
+# Optional: the commit the release tag must point to.
+ARG BASALT_COMMIT=
+# Engines to build: "all" (every engine upstream has not deprecated, new ones
+# included) or a semicolon list of architecture ids.
+ARG BASALT_MODELS=all
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-        ca-certificates cmake git python3 \
+        ca-certificates cmake git ninja-build python3 \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /opt/basalt
-RUN git clone --depth 1 --branch "v${BASALT_VERSION}" \
-        https://github.com/jesdga95/basalt.git .
+RUN test -n "${BASALT_VERSION}" || { echo "BASALT_VERSION is required" >&2; exit 1; } \
+    && git clone --depth 1 --branch "v${BASALT_VERSION}" \
+        https://github.com/jesdga95/basalt.git . \
+    && if [ -n "${BASALT_COMMIT}" ]; then test "$(git rev-parse HEAD)" = "${BASALT_COMMIT}"; fi
 
-RUN cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBASALT_MODELS="${BASALT_MODELS}" \
+RUN cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBASALT_MODELS="${BASALT_MODELS}" \
     && UV_PYTHON=/usr/bin/python3 UV_PYTHON_PREFERENCE=only-system UV_PYTHON_DOWNLOADS=never \
        cmake --build build -j"$(nproc)"
 
-FROM nvidia/cuda:${CUDA_VERSION}-runtime-ubuntu24.04
+FROM nvidia/cuda:13.4.3-runtime-ubuntu24.04@sha256:f58bd7a0701fae3a2160f22e1d451b77b349bd9ef83dad76f5529aa413c149a8
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
@@ -30,17 +34,14 @@ RUN apt-get update \
         python3 \
     && rm -rf /var/lib/apt/lists/*
 
-# The hf CLI installs through uv: the tool environment lives at /opt/uv/tools
-# and its executable at /usr/local/bin, both readable by the uid 1000 runtime
-# user. The interpreter is the system's, as in the builder stage.
-ARG UV_VERSION
-ARG HF_HUB_VERSION
-RUN curl -LsSf "https://astral.sh/uv/${UV_VERSION}/install.sh" -o /tmp/install-uv.sh \
-    && UV_INSTALL_DIR=/opt/uv/bin sh /tmp/install-uv.sh \
-    && rm -f /tmp/install-uv.sh \
-    && UV_TOOL_DIR=/opt/uv/tools UV_TOOL_BIN_DIR=/usr/local/bin \
-       UV_PYTHON=/usr/bin/python3 UV_PYTHON_PREFERENCE=only-system UV_PYTHON_DOWNLOADS=never \
-       /opt/uv/bin/uv tool install "huggingface_hub==${HF_HUB_VERSION}"
+# The hf CLI, installed from a hash-locked requirements file into its own venv.
+COPY --from=uv /uv /usr/local/bin/uv
+COPY hf/requirements.txt /tmp/hf-requirements.txt
+RUN export UV_PYTHON_DOWNLOADS=never UV_NO_CACHE=1 \
+    && uv venv --python /usr/bin/python3 /opt/hf \
+    && uv pip install --python /opt/hf/bin/python --require-hashes -r /tmp/hf-requirements.txt \
+    && ln -s /opt/hf/bin/hf /usr/local/bin/hf \
+    && rm /usr/local/bin/uv /tmp/hf-requirements.txt
 
 WORKDIR /opt/basalt
 
@@ -50,11 +51,11 @@ COPY --from=builder /opt/basalt/serve            /opt/basalt/serve
 COPY --from=builder /opt/basalt/tools            /opt/basalt/tools
 COPY --from=builder /opt/basalt/data             /opt/basalt/data
 COPY --from=builder /opt/basalt/pyproject.toml \
-                  /opt/basalt/uv.lock \
-                  /opt/basalt/
+                    /opt/basalt/uv.lock \
+                    /opt/basalt/
 COPY --from=builder /opt/basalt/LICENSE \
-                  /opt/basalt/THIRD_PARTY_LICENSES \
-                  /opt/basalt/
+                    /opt/basalt/THIRD_PARTY_LICENSES \
+                    /opt/basalt/
 
 RUN python3 -m compileall -q -j 0 --invalidation-mode unchecked-hash \
         /opt/basalt/serve /opt/basalt/tools /opt/basalt/.venv/lib
@@ -74,6 +75,9 @@ ENV HOME=/data \
     PATH=/opt/basalt/bin:$PATH
 
 USER 1000:1000
+
+# Check the imports the server and the hf CLI need.
+RUN .venv/bin/python -c "import serve.doctor" && hf --help >/dev/null
 
 EXPOSE 8080
 
