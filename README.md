@@ -41,7 +41,79 @@ with an explicit list if you need it.
 
 The images contain no model weights; each model has its own license.
 
-## Running
+## Docker Compose
+
+A ready-to-use setup is in [`compose/`](compose): the server, plus a one-off
+service to download models. You need Docker with the Compose plugin and the
+NVIDIA Container Toolkit.
+
+**1. Get the files**
+
+```bash
+git clone https://github.com/containers4llmengines/docker-basalt.git
+cp -r docker-basalt/compose ~/basalt && cd ~/basalt
+cp .env.example .env
+```
+
+**2. Create the folders and an API key.** The container runs as uid 1000, which
+must be able to write to `models` and read the key.
+
+```bash
+mkdir -p models secrets
+openssl rand -hex 32 > secrets/api_key
+sudo chown -R 1000:1000 models secrets
+sudo chmod 600 secrets/api_key
+```
+
+**3. Download a model**
+
+```bash
+docker compose run --rm download jesdga/Qwen4-35B-A3B-Basalt Qwen4-35B-A3B-NVFP4.basalt
+```
+
+**4. Start**
+
+```bash
+docker compose up -d
+docker compose logs -f basalt
+```
+
+The web console is at <http://127.0.0.1:8080>. Clients use the key from
+`sudo cat secrets/api_key`, for example:
+
+```bash
+curl http://127.0.0.1:8080/v1/models \
+  -H "Authorization: Bearer $(sudo cat secrets/api_key)"
+```
+
+### Settings
+
+- **`.env`**: image tag, listen address, port, GPU.
+- **`config/basalt_config.json`**: models and engine options
+  ([upstream reference](https://github.com/jesdga95/basalt/blob/main/docs/configuration/index.md)).
+  Restart after a change: `docker compose restart basalt`. To use another model,
+  download it and change `model` and `alias`.
+- **Network access**: set `BASALT_BIND=0.0.0.0` and keep the API key. The server
+  accepts IP addresses and `localhost`; to reach it by a host name (LAN name or
+  reverse proxy), add it to the `server` block:
+  `"allowed-host": ["basalt.example.lan"]`.
+- **Saving changes from the web console** (editor or Salty): remove `:ro` from
+  the `config` volume and run `sudo chown -R 1000:1000 config`.
+- **Several GPUs**: list them in `device_ids`; `gpu` in the config counts the
+  GPUs visible inside the container, from 0.
+
+### Updating
+
+```bash
+docker compose pull && docker compose up -d
+```
+
+With `BASALT_TAG=latest` this takes the newest upstream release. Set a `vX.Y.Z`
+tag to choose when you upgrade, and read the
+[upstream changelog](https://github.com/jesdga95/basalt/tree/main/docs/changelog)
+first.
+
+## Docker run
 
 ```bash
 docker run -d \
@@ -50,11 +122,12 @@ docker run -d \
   -v "$PWD/config:/config:ro" \
   -v "$PWD/data:/data" \
   -v "$PWD/models:/models" \
-  -p 8080:8080 \
+  -p 127.0.0.1:8080:8080 \
   ghcr.io/containers4llmengines/basalt:latest \
   serve --host 0.0.0.0 --config /config/basalt_config.json
 ```
 
+- To serve your network, publish `-p 8080:8080` and add `--api-key KEY`.
 - The entrypoint is `basalt`; give the subcommand and its flags at run time.
 - The container runs as uid/gid 1000: `data` (and `models`, to download into it)
   must be writable by that user.

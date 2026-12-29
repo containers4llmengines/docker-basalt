@@ -1,0 +1,63 @@
+# Basalt with Docker Compose. Setup: see "Docker Compose" in the README.
+name: basalt
+
+x-image: &image ghcr.io/containers4llmengines/basalt:${BASALT_TAG:-latest}
+
+services:
+  basalt:
+    image: *image
+    restart: unless-stopped
+    command:
+      - serve
+      - --config
+      - /config/basalt_config.json
+      - --host
+      - 0.0.0.0
+      - --api-key-file
+      - /run/secrets/api_key
+    ports:
+      # Local only by default; set BASALT_BIND=0.0.0.0 to serve your network.
+      - "${BASALT_BIND:-127.0.0.1}:${BASALT_PORT:-8080}:8080"
+    volumes:
+      - ./config:/config:ro
+      - ./models:/models:ro
+      - ./secrets:/run/secrets:ro
+      - data:/data
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              device_ids: ["${GPU_ID:-0}"]
+              capabilities: [gpu]
+    # Hardening: nothing but /data and /tmp is writable.
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 2048
+    healthcheck:
+      test: [CMD, curl, -fsS, "http://127.0.0.1:8080/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+
+  # One-off model download:
+  #   docker compose run --rm download <hf-repository> <file.basalt>
+  download:
+    image: *image
+    profiles: [tools]
+    entrypoint: [hf, download, --local-dir, /models]
+    volumes:
+      - ./models:/models
+      - data:/data
+    environment:
+      HF_TOKEN: ${HF_TOKEN:-}
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+
+volumes:
+  data:
