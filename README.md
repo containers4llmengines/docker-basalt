@@ -86,6 +86,54 @@ curl http://127.0.0.1:8080/v1/models \
   -H "Authorization: Bearer $(sudo cat secrets/api_key)"
 ```
 
+### Adding a model by hand
+
+Basalt reads `.basalt` files. Ready-made ones are listed per model in the
+[upstream model documentation](https://github.com/jesdga95/basalt/tree/main/docs/models).
+
+**1. Put the file in `models/`.** You can copy a file you already have, or
+download it with any tool. It only needs to be readable by uid 1000:
+
+```bash
+sudo cp /path/to/MyModel.basalt models/
+sudo chmod 644 models/MyModel.basalt
+```
+
+To keep models elsewhere (another disk, a NAS), change the source of the
+`/models` volume in both services, for example `- /mnt/ai/models:/models:ro`.
+
+**2. Declare it in `config/basalt_config.json`,** with its path inside the
+container. Add one entry per model:
+
+```json
+{
+  "version": 2,
+  "models": [
+    { "alias": "qwen4", "model": "/models/Qwen4-35B-A3B-NVFP4.basalt", "gpu": 0, "kv": "int8" },
+    { "alias": "mine", "model": "/models/MyModel.basalt", "gpu": 0 }
+  ],
+  "server": { "port": 8080, "totals-file": "/data/totals.json" }
+}
+```
+
+The accepted engine options (such as `kv` values) depend on the model.
+
+**3. Restart:** `docker compose restart basalt`, then check the log. With several
+models, one is loaded at a time: the `model` field of a request (the `alias`)
+picks it.
+
+**Other formats** (GGUF, safetensors) must be converted first. The converter is
+in the image; the inputs it needs differ per model, so follow the upstream page
+of yours. For a GGUF placed in `models/`:
+
+```bash
+docker compose run --rm --entrypoint /opt/basalt/.venv/bin/python download \
+  /opt/basalt/tools/convert/convert.py \
+  --gguf /models/MyModel.gguf --out /models/MyModel.basalt
+```
+
+Conversion inside the container has not been tested with this image.
+
 ### Settings
 
 - **`.env`**: image tag, listen address, port, GPU.
