@@ -25,6 +25,9 @@ RUN test -n "${BASALT_VERSION}" || { echo "BASALT_VERSION is required" >&2; exit
 RUN cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBASALT_MODELS="${BASALT_MODELS}" \
     && UV_PYTHON=/usr/bin/python3 UV_PYTHON_PREFERENCE=only-system UV_PYTHON_DOWNLOADS=never \
        cmake --build build -j"$(nproc)"
+# Web-only parts of the docs, removed after the build: it would otherwise stamp
+# the checkout as modified.
+RUN rm -rf docs/img docs/community docs/assets
 
 FROM nvidia/cuda:13.4.3-runtime-ubuntu24.04@sha256:f58bd7a0701fae3a2160f22e1d451b77b349bd9ef83dad76f5529aa413c149a8
 
@@ -50,6 +53,8 @@ COPY --from=builder /opt/basalt/bin              /opt/basalt/bin
 COPY --from=builder /opt/basalt/serve            /opt/basalt/serve
 COPY --from=builder /opt/basalt/tools            /opt/basalt/tools
 COPY --from=builder /opt/basalt/data             /opt/basalt/data
+# Read by Salty, the web console's assistant: without it he is switched off.
+COPY --from=builder /opt/basalt/docs             /opt/basalt/docs
 COPY --from=builder /opt/basalt/pyproject.toml \
                     /opt/basalt/uv.lock \
                     /opt/basalt/

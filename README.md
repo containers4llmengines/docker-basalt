@@ -63,6 +63,17 @@ docker run -d \
 - `/models` holds the `.basalt` model packs; the config names them by that path.
   The `hf` CLI is in the image to download them.
 
+### Salty, the console assistant
+
+The images include the documentation that Salty, the assistant of the web console,
+needs: switch him on under the chat box. He runs on the loaded model, which must
+be able to call tools.
+
+He can propose configuration changes. Saving them needs a writable config: mount
+`config` without `:ro`, writable by uid 1000. In that case set `--api-key`, since
+without it anyone on your private network can change the configuration from the
+page.
+
 The server speaks the OpenAI and Anthropic APIs. See the
 [upstream documentation](https://github.com/jesdga95/basalt) for configuration.
 
